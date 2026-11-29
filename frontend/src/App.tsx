@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import Laboratory, { EditableExamples } from "./Laboratory"
 import { api } from "./api"
 import { signal } from "./events"
+import { useStudyEvidence } from "./studyEvidence"
 import { AccessibilityProvider, AccessibilitySettings, useAccessibility } from "./Accessibility"
 
 import { studyReady, type StudyPreparation } from "./studyBridge"
@@ -27,10 +28,11 @@ function HeroArray({ active }: { active: boolean }) {
     }, 1600)
     return () => clearInterval(timer)
   }, [active, paused, reduced, preferences.autoplay])
+  useStudyEvidence("hero_state", {selected, paused, reduced, autoplay:preferences.autoplay}, "Inicio")
   return <section className="hero-array" aria-label="Recorrido de un arreglo de cuatro posiciones">
     <div className="hero-array-top"><span className="code-file"><Icon name="code" size={16} />Un arreglo, cuatro posiciones</span><span className="badge">Python</span></div>
     <div className="hero-code">valores = <span>[8, 4, 12, 6]</span></div>
-    <ArrayView values={initial} selected={selected} onSelect={i => { setSelected(i); setPaused(true) }} />
+    <ArrayView values={initial} selected={selected} onSelect={i => { setSelected(i); setPaused(true); signal("hero_select",String(i)) }} />
     <div className="hero-array-caption">
       <p><span className="tiny-dot" />Índice {selected} → valor {initial[selected]}</p>
       {!reduced && preferences.autoplay && <button className="text-link" aria-pressed={paused} onClick={() => setPaused(p => !p)}>{paused ? 'Reanudar recorrido' : 'Pausar recorrido'}</button>}
@@ -48,7 +50,7 @@ function SuggestedRoute({ current, go }: { current: Module; go: (m: Module) => v
     Laboratorio: 'Pon a prueba lo que observaste con un reto.',
     Práctica: 'Puedes volver a cualquier módulo cuando lo necesites.',
   }
-  return <section className="suggested-route" aria-label="Ruta sugerida">
+  return <section data-region="suggested-route" className="suggested-route" aria-label="Ruta sugerida">
     <div className="route-intro"><Icon name="info" /><div><h3>{current === 'Inicio' ? '¿No sabes por dónde empezar?' : `Estás en ${current}`}</h3><p>{description[current]}</p></div></div>
     <div className="route-steps">{modules.slice(1).map((m, i) => <span key={m}>
       <button onClick={() => go(m)} data-study-id={`route-${m}`} aria-current={current === m ? 'step' : undefined}><span>{i + 1}</span>{m}</button>
@@ -199,6 +201,7 @@ function Theory({
   const [concept, setConcept] = useState(startConcept)
   useEffect(() => { setConcept(startConcept) }, [startConcept])
   const [selection, setSelection] = useState(-1)
+  useStudyEvidence("theory_state", {concept}, "Teoría")
   const highlight =
     selection >= 0 ? selection : concept === 2 ? 2 : concept === 4 ? 0 : -1
   return (
@@ -347,8 +350,8 @@ function Practice({ openExample, preparation }: { openExample: (s: Scenario) => 
     setAnswer(null)
     setError("")
   }
-  const goToExercise = (index: number) => {
-    signal("practice_continue", String(index+1))
+  const goToExercise = (index: number, fromSelection = false) => {
+    signal(fromSelection ? "practice_select" : "practice_continue", String(index+1))
     setExerciseIndex(index)
     resetResponse()
   }
@@ -359,9 +362,11 @@ function Practice({ openExample, preparation }: { openExample: (s: Scenario) => 
       const result = await api<{success:boolean;explanation:string;result:number[]}>(`/exercises/${exercise.id}/check`, { choice })
       setAnswer(result); setChecked(true)
       signal("practice_checked", `${exercise.id}:${result.success ? "correct" : "incorrect"}`)
+      signal("practice_attempt",JSON.stringify({exercise:exerciseIndex+1,choice,correct:result.success}))
       if (result.success) setCompleted(current => current.map((value,index) => index === exerciseIndex ? true : value))
     } catch (e) { setError((e as Error).message) } finally { setChecking(false) }
   }
+  useStudyEvidence("practice_state", {exercise:exerciseIndex+1, choice, checked, hint, completed:completed[exerciseIndex], success}, "Práctica")
   if (loading) return <p role="status">Cargando ejercicios…</p>
   if (!exercise) return <section className="feedback error"><p>{error || "No hay ejercicios disponibles."}</p><button className="button primary" onClick={load}>Reintentar carga</button></section>
   return (
@@ -389,7 +394,7 @@ function Practice({ openExample, preparation }: { openExample: (s: Scenario) => 
                 completed[index] ? "completed" : ""
               }`}
               disabled={checking}
-              onClick={() => { signal("practice_select", String(index+1)); goToExercise(index) }}
+              onClick={() => { goToExercise(index, true) }}
               aria-label={`Ejercicio ${index + 1}: ${item.title}${
                 completed[index] ? ", completado" : ""
               }`}
@@ -595,6 +600,7 @@ function Modal({
     return () => {
       document.removeEventListener("keydown", handler)
       previous?.focus()
+      signal("dialog_closed", JSON.stringify({title,focusReturned:document.activeElement===previous}))
     }
   }, [])
   return (
@@ -648,6 +654,9 @@ function Application() {
   const [concept, setConcept] = useState(0)
   const [help, setHelp] = useState(false)
   const [accessibility, setAccessibility] = useState(false)
+  const {preferences}=useAccessibility()
+  useStudyEvidence("app_state", {module, help, accessibility, preferences})
+  useEffect(()=>{if(import.meta.env.VITE_STUDY_MODE==='true')window.dispatchEvent(new CustomEvent('study-snapshot'))},[module])
   const go = (m: Module) => {
     setModule(m)
     setVisited(v => v.includes(m) ? v : [...v, m])
@@ -657,6 +666,7 @@ function Application() {
     window.scrollTo(0, 0)
   }
   const openExample = (s: Scenario) => {
+    signal("related_example", JSON.stringify({from:module,example:s}))
     setReturnTo(module)
     go("Ejemplos")
     setExample(s)

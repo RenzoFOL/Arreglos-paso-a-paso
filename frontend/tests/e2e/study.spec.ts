@@ -13,8 +13,10 @@ test('20 tareas digitales, pausa, cuestionarios y una descarga ZIP local',async(
  await expect(page.locator('.app')).toHaveAttribute('inert','')
  await page.getByRole('button',{name:'Iniciar tarea',exact:true}).click()
  await page.locator('[data-study-id="card-Teoría"]').click({position:{x:15,y:15}})
- await expect(page.getByRole('dialog',{name:'Primer clic registrado'})).toBeVisible()
+ await expect(page.getByRole('dialog',{name:'Primer clic registrado'})).toHaveCount(0)
+ await expect(page.locator('[data-study-screen]')).toHaveAttribute('data-study-screen','Teoría')
  await page.getByRole('button',{name:'✓ Finalizar',exact:true}).click()
+
  for(let n=2;n<=20;n++) {
   await expect(page.getByRole('dialog',{name:`T${String(n).padStart(2,'0')} · Tarea ${n} de 20`})).toBeVisible()
   await expect(page.getByRole('button',{name:'Iniciar tarea',exact:true})).toBeEnabled({timeout:45000})
@@ -29,6 +31,7 @@ test('20 tareas digitales, pausa, cuestionarios y una descarga ZIP local',async(
   if(n===15){await expect(page.locator('#lab-workspace .console-output').first()).toContainText('[10, 12, 9]');await expect(page.locator('.step-announcement')).toContainText('fin')}
   if(n===17){await page.locator('#lab-workspace .cm-content').focus();await page.keyboard.press('Control+End');await expect(page.locator('#lab-workspace .cm-content')).toContainText('dato18 = 18')}
   await page.getByRole('button',{name:'■ No realizar',exact:true}).click()
+
  }
  await expect(page.getByRole('dialog',{name:'Cuestionario SUS'})).toBeVisible()
  for(const field of await page.locator('.guided-dialog fieldset').all())await field.getByRole('radio',{name:/^3:/}).check()

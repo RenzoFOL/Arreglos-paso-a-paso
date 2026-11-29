@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { studyReady, type StudyPreparation } from './studyBridge'
 import CodeEditor from './CodeEditor'
 import { signal } from './events'
+import { useStudyEvidence } from './studyEvidence'
 export const examples = {
   Modificar: 'valores = [8, 4, 12, 6]\nvalores[1] = 10\nprint(valores)',
   Consultar: 'valores = [8, 4, 12, 6]\nx = valores[2]\nprint(x)',
@@ -25,6 +26,15 @@ function Experience({ initialExample = 'Modificar', guided = false, preparation 
   const preparing = useRef(!!preparation?.frame)
   const preparedRun = useRef(false)
   const pending = useRef(''), frame = frames[cursor], previous = frames[cursor - 1]
+  useStudyEvidence('runtime_state', {
+    module:guided?'Ejemplos':'Laboratorio', example, cursor, total:frames.length,
+    final:!!frame && cursor===frames.length-1, line:frame?.line, nextLine:frame?.nextLine,
+    variables:Object.fromEntries(Object.entries(frame?.variables||{}).filter(([name])=>['valores','x','eliminado','ultimo'].includes(name))),
+    output:frame?.output.slice(0,200)||'', error:frame?.error?.slice(0,200)||'', busy, playing, expanded,
+    interactive:consoleTrace, expectedCommand:consoleTrace&&traceSource.replace(/\s/g,'')==='print(len(valores))',
+    correctedIndex:!consoleTrace&&traceSource.replace(/\s/g,'')==='valores=[8,4,12,6]print(valores[3])',
+    sourceUnchanged:source===traceSource
+  }, guided?'Ejemplos':'Laboratorio')
   const boot = () => {
     worker.current?.terminate(); clearTimeout(timeout.current)
     setReady(false); setBusy(false); setStatus('Preparando Python')
@@ -42,8 +52,10 @@ function Experience({ initialExample = 'Modificar', guided = false, preparation 
         setStatus(error ? 'Ejecución con error' : 'Traza lista')
         setMessage(error || '')
         if (pending.current) setHistory(h => [...h.slice(-19), '>>> ' + pending.current + '\n' + (error || data.frames.at(-1)?.output || 'Sin salida')])
+        if(pending.current)signal('console_result',JSON.stringify({expectedCommand:pending.current.replace(/\s/g,'')==='print(len(valores))',output:data.frames.at(-1)?.output?.slice(0,200)||'',error:error?.slice(0,200)||''}))
         pending.current = ''
         signal('execution_complete', error ? 'error' : 'ok')
+        signal('execution_result', JSON.stringify({module:guided?'Ejemplos':'Laboratorio',error:error?.slice(0,200)||''}))
       } else {
         setReady(false); setStatus('Error del motor'); setMessage('Reinicia el motor para volver a intentarlo. ' + data.message)
       }
@@ -91,7 +103,7 @@ function Experience({ initialExample = 'Modificar', guided = false, preparation 
     <div id={guided ? 'examples-workspace' : 'lab-workspace'} className={`lab-grid ${expanded ? 'editor-expanded' : ''}`}>
       <section className="panel console-editor" aria-label="Editor de código"><div className="panel-heading"><h2>Código Python</h2><span className="badge">Editable</span><button className="expand-editor" aria-label={expanded ? 'Restaurar editor en columnas' : 'Ampliar editor a todo el ancho'} title={expanded ? 'Restaurar distribución en columnas' : 'Código arriba; operación y resultados debajo'} aria-pressed={expanded} aria-controls={guided ? 'examples-workspace' : 'lab-workspace'} onClick={() => { setExpanded(value => !value); signal('editor_layout', expanded ? 'columns' : 'wide') }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={expanded ? 'M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6' : 'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6'} /></svg></button></div>
         <div className="editor-file"><span className="status-dot" />arreglos.py<span>Escribe aquí</span></div>
-        <CodeEditor source={source} disabled={busy} onChange={s => { if (s !== source) { setSource(s); setFrames([]); setPlaying(false); setMessage(''); setStatus(ready ? 'Listo' : status) } }} line={!consoleTrace ? frame?.line || frame?.nextLine || 0 : 0} />
+        <CodeEditor source={source} disabled={busy} onChange={s => { if (s !== source) { signal('editor_changed'); setSource(s); setFrames([]); setPlaying(false); setMessage(''); setStatus(ready ? 'Listo' : status) } }} line={!consoleTrace ? frame?.line || frame?.nextLine || 0 : 0} />
         <div className="console-toolbar"><button className="button primary" data-study-id="run" disabled={!ready || busy || !source.trim()} onClick={() => run()}>Ejecutar código</button><button className="button secondary" disabled={!busy} onClick={stop}>Detener</button><button className="text-link" onClick={() => { if (!window.confirm('Se borrarán las variables y la consola; tu código se conservará. ¿Reiniciar motor?')) return; setFrames([]); setHistory([]); setPlaying(false); setMessage(''); boot(); signal('engine_reset') }}>Reiniciar motor</button></div>
         <p className="inset-note">Ejecuta el código y usa Siguiente paso para observar cada cambio.</p>
       </section>

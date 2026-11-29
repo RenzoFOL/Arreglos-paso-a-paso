@@ -1,3 +1,4 @@
+import { assessTask } from './assess'
 import { keyOf, type Session, type Event, type Result, type GuidedState, type Task, validateSession } from './model'
 const STORAGE = 'arreglos-study-v1'
 let session: Session | null = null, active = false, paused = false, activeTask: string | null = null
@@ -36,7 +37,7 @@ export function record(type: string, partial: Partial<Event> = {}, force = false
 }
 export function begin(participant: string) {
   if (!/^P\d{2,4}$/.test(participant)) throw new Error('Usa un identificador como P01.')
-  session = { schemaVersion: 1, appVersion: '0.2.0-study', id: crypto.randomUUID(), participant, startedAt: new Date().toISOString(), consent: true, environment:{userAgent:navigator.userAgent,language:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}, tasks: [], events: [] }
+  session = { schemaVersion: 1, appVersion: '0.3.0-study', id: crypto.randomUUID(), participant, startedAt: new Date().toISOString(), consent: true, environment:{userAgent:navigator.userAgent,language:navigator.language,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}, tasks: [], events: [] }
   active = true; paused = false; activeTask = null; countLimit = false; layouts.clear(); record('session_start'); persist()
 }
 export function restore() {
@@ -59,12 +60,14 @@ export function prepare(id: string) {
 }
 export function startTask() {
   const task = session?.tasks.find(t => t.id === activeTask)
-  if (active && !paused && task && task.start === null) { task.start = now(); record('task_start'); persist() }
+  if (active && !paused && task && task.start === null) { task.start = now(); record('task_start'); window.dispatchEvent(new CustomEvent('study-snapshot')); persist() }
 }
 export function finish(result: Result | null, note: string) {
   const task = session?.tasks.find(t => t.id === activeTask)
   if (!task) throw new Error('No hay tarea activa.')
+  window.dispatchEvent(new CustomEvent('study-snapshot'))
   task.end = now(); task.result = result; task.note = note
+  if(session?.guided)Object.assign(task,assessTask(task,session))
   record('task_end', { detail: result || 'pendiente de revisión' }, true); activeTask = null; changed(); persist()
 }
 export function pause() { if (!active) return; if (paused) { paused = false; record('resume') } else { record('pause'); paused = true }; changed(); persist() }
@@ -79,7 +82,7 @@ export function updateGuided(change: Partial<GuidedState>) {
 }
 export function beginGuided(participant: string, semester: string) {
   begin(participant)
-  session!.protocol = 'S4-v1.1-digital'
+  session!.protocol = 'S4-v1.2-digital'
   session!.guided = { index:0, phase:'countdown', deadline:Date.now()+10000, sus:Array(10).fill(null), likert:Array(10).fill(null), comments:['','',''], semester }
   changed(); persist()
 }
@@ -87,6 +90,28 @@ export function annotate(id: string, change: Partial<Task>) {
   const task = session?.tasks.find(t=>t.id===id)
   if (task) { Object.assign(task,change); changed(); persist() }
 }
+
+export function currentAttempt(baseId:string) { return session?.tasks.filter(t=>(t.baseId||t.id)===baseId).at(-1) }
+export function prepareAttempt(baseId:string) {
+ const attempt=(session?.tasks.filter(t=>(t.baseId||t.id)===baseId).length||0)+1
+ const id=attempt===1?baseId:`${baseId}-R${attempt}`
+ prepare(id);annotate(id,{baseId,attempt});return id
+}
+export function repeatAttempt(id:string) {
+ const task=session?.tasks.find(t=>t.id===id)
+ if(!task||!session||!active)return
+ if(session.tasks.length>=200)throw new Error('Límite de 200 intentos alcanzado. Descarga los resultados.')
+ if(paused)pause()
+ if(activeTask===id)finish(null,'El participante solicitó repetir por clic accidental. Se conserva el intento.')
+ annotate(id,{superseded:true,repeatReason:'Clic accidental declarado por participante',outcome:'repeated'})
+ record('task_repeat',{task:id,detail:'Clic accidental; no borrar ni sustituir evidencia.'},true)
+ updateGuided({phase:'instructions'})
+}
+export function reassess(id:string) {
+ const task=session?.tasks.find(t=>t.id===id)
+ if(task&&session)annotate(id,assessTask(task,session))
+}
+
 function captureAllowed() { return !session?.guided || session.guided.phase === 'running' && !!activeTask && !session.tasks.find(t=>t.id===activeTask)?.measurementEnd }
 function interaction() {
   startTask()
@@ -106,7 +131,7 @@ export function install() {
     if (session?.guided && first && task?.kind === 'FC') { task.measurementEnd=now(); changed(); persist() }
   }
   const move = (e: PointerEvent) => { if (!outsidePanel(e) || !activeTask || !active || paused || !captureAllowed()) return; interaction(); if (performance.now() - lastMove < 150) return; lastMove = performance.now(); record('pointer', { x:e.clientX,y:e.clientY }) }
-  const key = (e: KeyboardEvent) => { if (!outsidePanel(e) || e.repeat || !active || paused || !captureAllowed()) return; interaction(); if (['Tab','Enter','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) record('key', { detail:e.key }) }
+  const key = (e: KeyboardEvent) => { if (!outsidePanel(e) || e.repeat || !active || paused || !captureAllowed()) return; interaction(); if (['Tab','Enter',' ','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) record('key', { detail:e.key }) }
   const scroll = (e: globalThis.Event) => { if (!outsidePanel(e) || !captureAllowed()) return; if (performance.now()-lastScroll < 250) return; lastScroll = performance.now(); record('scroll', { detail: (e.target as HTMLElement)?.className?.toString().slice(0,100) || 'document' }) }
   const visibility = () => { record('visibility', { detail: document.visibilityState }, true); if (document.hidden && session?.guided?.phase === 'running' && active && !paused) { pause(); updateGuided({phase:'paused'}); window.dispatchEvent(new CustomEvent('study-freeze')) } }
   const semantic = (e: globalThis.Event) => { const d=(e as CustomEvent).detail; if (session?.guided && !['running','paused'].includes(session.guided.phase)) return; record(d.type,{detail:d.detail},paused&&/^execution_/.test(d.type)) }
