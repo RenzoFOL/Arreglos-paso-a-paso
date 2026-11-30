@@ -2,6 +2,7 @@ import {test,expect} from '@playwright/test'
 import fs from 'node:fs/promises'
 test('las veinte consignas detectan resultados reales y conservan el intento accidental',async({page})=>{
  test.setTimeout(420000)
+ page.setDefaultTimeout(12000)
  await page.goto('/')
  await page.getByRole('button',{name:'Evaluación +'}).click()
  await page.getByLabel(/El participante recibió/).check()
@@ -50,7 +51,7 @@ test('las veinte consignas detectan resultados reales y conservan el intento acc
     await page.locator('#lab-workspace .cm-content').fill('valores = [8, 4, 12, 6]\nprint(valores[3])');await run();await last();break
    case 17:await button('Ampliar editor a todo el ancho');await run();await last();await button('Restaurar editor en columnas');break
    case 18:
-    await settings();await page.getByLabel('Tamaño del texto').selectOption('large');await page.getByLabel('Separación entre líneas de código').selectOption('wide');await page.getByLabel('Contraste',{exact:true}).selectOption('high');await button('Listo, volver a mi pantalla');break
+    await settings();await page.getByLabel('Tamaño del texto').selectOption('large');await page.getByLabel('Separación entre líneas de código').selectOption('wide');await page.getByRole('combobox',{name:/^Contraste/}).selectOption('high');await button('Listo, volver a mi pantalla');break
    case 19:
     await settings();await page.getByLabel('Animaciones y transiciones').selectOption('reduced');await page.getByLabel('Recorrido automático en Inicio').uncheck();await button('Listo, volver a mi pantalla');await button('Valor 12 en índice 2');await page.waitForTimeout(5300);break
    case 20:

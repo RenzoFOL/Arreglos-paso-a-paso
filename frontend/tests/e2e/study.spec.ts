@@ -12,6 +12,7 @@ test('20 tareas digitales, pausa, cuestionarios y una descarga ZIP local',async(
  await expect(page.getByRole('dialog',{name:'T01 · Tarea 1 de 20'})).toBeVisible({timeout:15000})
  await expect(page.locator('.app')).toHaveAttribute('inert','')
  await page.getByRole('button',{name:'Iniciar tarea',exact:true}).click()
+ await page.waitForTimeout(200)
  await page.locator('[data-study-id="card-Teoría"]').click({position:{x:15,y:15}})
  await expect(page.getByRole('dialog',{name:'Primer clic registrado'})).toHaveCount(0)
  await expect(page.locator('[data-study-screen]')).toHaveAttribute('data-study-screen','Teoría')
